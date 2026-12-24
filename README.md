@@ -108,3 +108,7 @@ La API no incluye autenticación. Añádela y limita `CORS_ORIGIN` antes de expo
 ```shell
 julia test/runtests.jl
 ```
+
+## Licencia
+
+[MIT](LICENSE)
