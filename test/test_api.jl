@@ -62,6 +62,13 @@ include("setup.jl")
             @test all(r -> r.status == 200 && es_png(r), fetch.(tareas))
         end
 
+        @testset "página interactiva" begin
+            r = pedir("GET", "/")
+            @test r.status == 200
+            @test tipo(r) == "text/html; charset=utf-8"
+            @test occursin("<!DOCTYPE html>", String(r.body))
+        end
+
         @testset "CORS" begin
             r = pedir("OPTIONS", "/solve")
             @test r.status == 204

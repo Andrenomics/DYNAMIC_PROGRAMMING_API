@@ -28,7 +28,9 @@ julia --project=. -e "using Pkg; Pkg.instantiate()"
 julia main.jl
 ```
 
-El servidor queda en `http://127.0.0.1:8080`. Para probarlo, abre en el navegador:
+El servidor queda en `http://127.0.0.1:8080`. Ábrelo en el navegador para usar la página interactiva, con controles para cada parámetro.
+
+También puedes pedir un gráfico directamente:
 
 <http://127.0.0.1:8080/plot?beta=0.9&c=20&n=100>
 
@@ -36,6 +38,7 @@ El servidor queda en `http://127.0.0.1:8080`. Para probarlo, abre en el navegado
 
 | Método | Ruta | Devuelve |
 |---|---|---|
+| GET | `/` | Página interactiva |
 | GET | `/health` | Texto que confirma que la API está activa |
 | POST | `/solve` | Solución completa en JSON |
 | GET, POST | `/plot` | Gráfico en PNG o SVG |

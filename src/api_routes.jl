@@ -5,6 +5,7 @@ using DelimitedFiles
 
 const N_MAX = 5_000 # Evita que una sola petición acapare el servidor
 const ARCHIVO_CSV = "resultado_modelo_dp.csv"
+const PAGINA_WEB = joinpath(@__DIR__, "..", "web", "index.html")
 const CSV_LOCK = ReentrantLock()
 
 "Error causado por la petición del cliente (se responde con 400)."
@@ -136,6 +137,12 @@ function solve_and_save_handler(req::HTTP.Request)
 end
 
 """
+Controlador GET /: Devuelve la página interactiva.
+"""
+pagina_handler(req::HTTP.Request) =
+    HTTP.Response(200, ["Content-Type" => "text/html; charset=utf-8"], read(PAGINA_WEB))
+
+"""
 Enrutador principal de la API.
 """
 function create_router()
@@ -144,6 +151,7 @@ function create_router()
         req -> error_response(405, "Método no permitido en esta ruta")
     )
 
+    HTTP.register!(router, "GET", "/", con_errores(pagina_handler))
     HTTP.register!(router, "GET", "/health", req -> HTTP.Response(200, "API DP Activa y Saludable"))
     HTTP.register!(router, "POST", "/solve", con_errores(solve_handler))
     HTTP.register!(router, "GET", "/plot", con_errores(plot_handler))

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Búsqueda de empleo</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c2333; background: #f4f5f8; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  p { margin: 0 0 20px; color: #505a70; }
+  .panel { display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: start; }
+  .panel > * { min-width: 0; }
+  @media (max-width: 760px) { .panel { grid-template-columns: 1fr; } }
+  label { display: flex; justify-content: space-between; font-weight: 600; }
+  input { width: 100%; accent-color: navy; margin: 6px 0 0; }
+  small { display: block; color: #505a70; margin-bottom: 20px; }
+  img { display: block; width: 100%; aspect-ratio: 8 / 5; background: #fff; border-radius: 6px; }
+  #resultado { font-size: 1.15rem; min-height: 3.5em; }
+  #resultado.error { color: #b00020; }
+  h2 { font-size: 1rem; margin: 24px 0 6px; }
+  pre { margin: 0; padding: 12px; background: #1c2333; color: #e8ebf3; border-radius: 6px;
+        white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>¿Aceptar la oferta o seguir buscando?</h1>
+  <p>Mueve los controles: cada cambio consulta la API y actualiza el resultado.</p>
+  <div class="panel">
+    <form>
+      <label for="beta">Paciencia (beta) <output id="beta-valor"></output></label>
+      <input id="beta" type="range" min="0" max="0.99" step="0.01" value="0.95">
+      <small>Cuánto pesa el futuro en la decisión</small>
+
+      <label for="c">Subsidio (c) <output id="c-valor"></output></label>
+      <input id="c" type="range" min="0" max="120" step="1" value="5">
+      <small>Lo que se cobra en cada periodo sin empleo</small>
+
+      <label for="n">Ofertas posibles (n) <output id="n-valor"></output></label>
+      <input id="n" type="range" min="2" max="500" step="1" value="50">
+      <small>Salarios entre 10 y 100</small>
+    </form>
+    <section>
+      <div id="resultado" role="status">Calculando…</div>
+      <img id="grafico" alt="Función de valor y salario de reserva">
+      <h2>Peticiones enviadas</h2>
+      <pre id="peticion"></pre>
+      <h2>Respuesta de /solve (resumen)</h2>
+      <pre id="respuesta"></pre>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const claves = ["beta", "c", "n"];
+let espera, control, urlImagen;
+
+function mostrarValores() {
+  for (const k of claves) $(k + "-valor").textContent = $(k).value;
+}
+
+async function comprobar(r) {
+  if (!r.ok) throw new Error((await r.json()).message);
+  return r;
+}
+
+async function consultar() {
+  control?.abort(); // descarta la consulta anterior si aún no terminó
+  control = new AbortController();
+  const { signal } = control;
+
+  const params = Object.fromEntries(claves.map(k => [k, Number($(k).value)]));
+  const cuerpo = JSON.stringify(params);
+  const rutaGrafico = "/plot?" + new URLSearchParams({ ...params, format: "svg" });
+  $("peticion").textContent = `POST /solve\n${cuerpo}\n\nGET ${rutaGrafico}`;
+
+  try {
+    const [datos, imagen] = await Promise.all([
+      fetch("/solve", { method: "POST", body: cuerpo, signal }).then(comprobar).then(r => r.json()),
+      fetch(rutaGrafico, { signal }).then(comprobar).then(r => r.blob())
+    ]);
+    if (signal.aborted) return;
+
+    const w = datos.reservation_wage;
+    $("resultado").className = "";
+    $("resultado").textContent = w === null
+      ? "No conviene aceptar ninguna oferta: el subsidio es mejor que cualquier salario."
+      : `Acepta cualquier oferta de ${w.toFixed(2)} o más; si es menor, sigue buscando.`;
+    const { reservation_wage, iterations, converged } = datos;
+    $("respuesta").textContent = JSON.stringify({ reservation_wage, iterations, converged }, null, 2);
+
+    if (urlImagen) URL.revokeObjectURL(urlImagen);
+    urlImagen = URL.createObjectURL(imagen);
+    $("grafico").src = urlImagen;
+  } catch (e) {
+    if (signal.aborted) return;
+    $("resultado").className = "error";
+    $("resultado").textContent = e instanceof TypeError
+      ? "No se pudo conectar con la API. Comprueba que el servidor está encendido."
+      : "Error: " + e.message;
+  }
+}
+
+document.querySelector("form").addEventListener("input", () => {
+  mostrarValores();
+  clearTimeout(espera);
+  espera = setTimeout(consultar, 150);
+});
+document.querySelector("form").addEventListener("submit", e => e.preventDefault());
+mostrarValores();
+consultar();
+</script>
+</body>
+</html>
