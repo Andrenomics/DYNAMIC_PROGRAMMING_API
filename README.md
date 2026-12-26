@@ -10,7 +10,9 @@ API HTTP en Julia que resuelve modelos económicos de programación dinámica (b
 
 En cada periodo, una persona desempleada recibe una oferta salarial `w` y decide si la acepta para siempre o si cobra el subsidio `c` y espera otra oferta:
 
-$$v(w) = \max\left\{ \frac{w}{1-\beta},\; c + \beta \sum_{w'} v(w')\,\phi(w') \right\}$$
+```math
+v(w) = \max\left\{ \frac{w}{1-\beta},\; c + \beta \sum_{w'} v(w')\,\phi(w') \right\}
+```
 
 El **salario de reserva** `w*` es la menor oferta que conviene aceptar. Las ofertas van de 10 a 100, repartidas en `n` puntos con la misma probabilidad.
 
@@ -18,13 +20,17 @@ El **salario de reserva** `w*` es la menor oferta que conviene aceptar. Las ofer
 
 Igual que el anterior, pero el empleo se pierde en cada periodo con probabilidad `alpha`. El valor de aceptar pasa a ser:
 
-$$v_e(w) = w + \beta\left[(1-\alpha)\,v_e(w) + \alpha \sum_{w'} v(w')\,\phi(w')\right]$$
+```math
+v_e(w) = w + \beta\left[(1-\alpha)\,v_e(w) + \alpha \sum_{w'} v(w')\,\phi(w')\right]
+```
 
 ### Crecimiento óptimo (`growth`)
 
 Una economía produce `k^alpha` y decide cuánto consumir y cuánto capital `k'` dejar para mañana. El capital se deprecia a una tasa `delta`:
 
-$$v(k) = \max_{k'} \left\{ \ln\left(k^\alpha + (1-\delta)k - k'\right) + \beta\, v(k') \right\}$$
+```math
+v(k) = \max_{k'} \left\{ \ln\left(k^\alpha + (1-\delta)k - k'\right) + \beta\, v(k') \right\}
+```
 
 Con `delta = 1` la solución exacta es `k' = alpha * beta * k^alpha`, y los tests comparan el resultado con ella.
 
@@ -36,7 +42,9 @@ En estos modelos solo se decide si parar o seguir un periodo más. Proceden del 
 
 La empresa gana `z` en cada periodo que sigue abierta, o cierra para siempre y cobra `s` por sus activos:
 
-$$v(z) = \max\left\{ s,\; z + \beta\, \mathbb{E}[v(z') \mid z] \right\}$$
+```math
+v(z) = \max\left\{ s,\; z + \beta\, \mathbb{E}[v(z') \mid z] \right\}
+```
 
 Conviene cerrar cuando el beneficio baja del **umbral de cierre** `z*`. Los valores por defecto son los del libro (Listing 4.1).
 
@@ -46,7 +54,9 @@ Conviene cerrar cuando el beneficio baja del **umbral de cierre** `z*`. Los valo
 
 La empresa lanza su producto y cobra su valor de mercado `x` una sola vez, o paga `c` por seguir desarrollándolo:
 
-$$v(x) = \max\left\{ x,\; -c + \beta\, \mathbb{E}[v(x') \mid x] \right\}$$
+```math
+v(x) = \max\left\{ x,\; -c + \beta\, \mathbb{E}[v(x') \mid x] \right\}
+```
 
 Conviene lanzar cuando `x` alcanza el **umbral de lanzamiento** `x*`. El libro no da parámetros para este modelo: los valores por defecto son ilustrativos, con un valor medio `mu` de 100.
 
@@ -54,7 +64,9 @@ Conviene lanzar cuando `x` alcanza el **umbral de lanzamiento** `x*`. El libro n
 
 Da derecho a comprar una acción al precio `K` en cualquier periodo de 1 a `T`. El precio de la acción es `S = z + w`, donde `z` es persistente, con media 10, y `w` es un salto pasajero de `+salto` o `-salto`. El valor de conservar la opción es:
 
-$$h(t, z) = \frac{1}{1+r}\, \mathbb{E}\left[\max\{ S' - K,\; h(t+1, z') \} \mid z\right], \qquad h(T, z) = 0$$
+```math
+h(t, z) = \frac{1}{1+r}\, \mathbb{E}\left[\max\{ S' - K,\; h(t+1, z') \} \mid z\right], \qquad h(T, z) = 0
+```
 
 Como hay fecha límite, se resuelve hacia atrás desde `T` en lugar de iterar hasta converger. Los valores por defecto son los del libro (Listing 4.2).
 
