@@ -1,10 +1,14 @@
 # src/DynamicProgrammingAPI.jl
 module DynamicProgrammingAPI
 
-export JobSearchModel, solve_vfi, validar_modelo, generar_grafico_dp, grafico_bytes,
+export JobSearchModel, GrowthModel, solve_vfi, validar_modelo, generar_grafico_dp, grafico_bytes,
        create_router, create_app
 
-include("dp_solver.jl")
+include("vfi.jl")
+include("graficos.jl")
+include("models/mccall.jl")
+include("models/growth.jl")
+include("catalogo.jl")
 include("api_routes.jl")
 
 function __init__()

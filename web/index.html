@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Búsqueda de empleo</title>
+<title>Programación dinámica</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c2333; background: #f4f5f8; }
@@ -14,6 +14,7 @@
   .panel > * { min-width: 0; }
   @media (max-width: 760px) { .panel { grid-template-columns: 1fr; } }
   label { display: flex; justify-content: space-between; font-weight: 600; }
+  select { width: 100%; padding: 8px; margin: 6px 0 24px; font: inherit; }
   input { width: 100%; accent-color: navy; margin: 6px 0 0; }
   small { display: block; color: #505a70; margin-bottom: 20px; }
   img { display: block; width: 100%; aspect-ratio: 8 / 5; background: #fff; border-radius: 6px; }
@@ -26,39 +27,48 @@
 </head>
 <body>
 <main>
-  <h1>¿Aceptar la oferta o seguir buscando?</h1>
+  <h1 id="pregunta">Programación dinámica</h1>
   <p>Mueve los controles: cada cambio consulta la API y actualiza el resultado.</p>
   <div class="panel">
     <form>
-      <label for="beta">Paciencia (beta) <output id="beta-valor"></output></label>
-      <input id="beta" type="range" min="0" max="0.99" step="0.01" value="0.95">
-      <small>Cuánto pesa el futuro en la decisión</small>
-
-      <label for="c">Subsidio (c) <output id="c-valor"></output></label>
-      <input id="c" type="range" min="0" max="120" step="1" value="5">
-      <small>Lo que se cobra en cada periodo sin empleo</small>
-
-      <label for="n">Ofertas posibles (n) <output id="n-valor"></output></label>
-      <input id="n" type="range" min="2" max="500" step="1" value="50">
-      <small>Salarios entre 10 y 100</small>
+      <label for="modelo">Modelo</label>
+      <select id="modelo"></select>
+      <div id="controles"></div>
     </form>
     <section>
       <div id="resultado" role="status">Calculando…</div>
-      <img id="grafico" alt="Función de valor y salario de reserva">
+      <img id="grafico" alt="Gráfico de la solución del modelo">
       <h2>Peticiones enviadas</h2>
       <pre id="peticion"></pre>
-      <h2>Respuesta de /solve (resumen)</h2>
+      <h2>Respuesta de solve (sin las listas de valores)</h2>
       <pre id="respuesta"></pre>
     </section>
   </div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const claves = ["beta", "c", "n"];
-let espera, control, urlImagen;
+let modelos = [], modelo, espera, control, urlImagen;
 
-function mostrarValores() {
-  for (const k of claves) $(k + "-valor").textContent = $(k).value;
+// Crea un control deslizante por cada parámetro que declara la API
+function mostrarModelo() {
+  modelo = modelos.find(m => m.id === $("modelo").value);
+  $("pregunta").textContent = modelo.description;
+  $("controles").replaceChildren(...modelo.parameters.flatMap(p => {
+    const input = document.createElement("input");
+    const [min, max] = p.suggested_range;
+    Object.assign(input, { type: "range", id: p.id, min, max, step: p.step, value: p.default });
+
+    const valor = document.createElement("output");
+    valor.textContent = input.value;
+    input.addEventListener("input", () => { valor.textContent = input.value; });
+
+    const etiqueta = document.createElement("label");
+    etiqueta.htmlFor = p.id;
+    etiqueta.append(p.name, valor);
+    const ayuda = document.createElement("small");
+    ayuda.textContent = p.help;
+    return [etiqueta, input, ayuda];
+  }));
 }
 
 async function comprobar(r) {
@@ -66,51 +76,57 @@ async function comprobar(r) {
   return r;
 }
 
+function mostrarError(e) {
+  $("resultado").className = "error";
+  $("resultado").textContent = e instanceof TypeError
+    ? "No se pudo conectar con la API. Comprueba que el servidor está encendido."
+    : "Error: " + e.message;
+}
+
 async function consultar() {
   control?.abort(); // descarta la consulta anterior si aún no terminó
   control = new AbortController();
   const { signal } = control;
 
-  const params = Object.fromEntries(claves.map(k => [k, Number($(k).value)]));
+  const params = Object.fromEntries(modelo.parameters.map(p => [p.id, Number($(p.id).value)]));
   const cuerpo = JSON.stringify(params);
-  const rutaGrafico = "/plot?" + new URLSearchParams({ ...params, format: "svg" });
-  $("peticion").textContent = `POST /solve\n${cuerpo}\n\nGET ${rutaGrafico}`;
+  const ruta = `/models/${modelo.id}`;
+  const rutaGrafico = `${ruta}/plot?` + new URLSearchParams({ ...params, format: "svg" });
+  $("peticion").textContent = `POST ${ruta}/solve\n${cuerpo}\n\nGET ${rutaGrafico}`;
 
   try {
     const [datos, imagen] = await Promise.all([
-      fetch("/solve", { method: "POST", body: cuerpo, signal }).then(comprobar).then(r => r.json()),
+      fetch(`${ruta}/solve`, { method: "POST", body: cuerpo, signal }).then(comprobar).then(r => r.json()),
       fetch(rutaGrafico, { signal }).then(comprobar).then(r => r.blob())
     ]);
     if (signal.aborted) return;
 
-    const w = datos.reservation_wage;
     $("resultado").className = "";
-    $("resultado").textContent = w === null
-      ? "No conviene aceptar ninguna oferta: el subsidio es mejor que cualquier salario."
-      : `Acepta cualquier oferta de ${w.toFixed(2)} o más; si es menor, sigue buscando.`;
-    const { reservation_wage, iterations, converged } = datos;
-    $("respuesta").textContent = JSON.stringify({ reservation_wage, iterations, converged }, null, 2);
+    $("resultado").textContent = datos.summary;
+    const sinListas = Object.entries(datos).filter(([, v]) => !Array.isArray(v));
+    $("respuesta").textContent = JSON.stringify(Object.fromEntries(sinListas), null, 2);
 
     if (urlImagen) URL.revokeObjectURL(urlImagen);
     urlImagen = URL.createObjectURL(imagen);
     $("grafico").src = urlImagen;
   } catch (e) {
-    if (signal.aborted) return;
-    $("resultado").className = "error";
-    $("resultado").textContent = e instanceof TypeError
-      ? "No se pudo conectar con la API. Comprueba que el servidor está encendido."
-      : "Error: " + e.message;
+    if (!signal.aborted) mostrarError(e);
   }
 }
 
+$("modelo").addEventListener("change", mostrarModelo);
 document.querySelector("form").addEventListener("input", () => {
-  mostrarValores();
   clearTimeout(espera);
   espera = setTimeout(consultar, 150);
 });
 document.querySelector("form").addEventListener("submit", e => e.preventDefault());
-mostrarValores();
-consultar();
+
+fetch("/models").then(comprobar).then(r => r.json()).then(datos => {
+  modelos = datos.models;
+  $("modelo").replaceChildren(...modelos.map(m => new Option(m.name, m.id)));
+  mostrarModelo();
+  return consultar();
+}).catch(mostrarError);
 </script>
 </body>
 </html>

@@ -3,15 +3,16 @@ using HTTP
 using JSON3
 using DelimitedFiles
 
-const N_MAX = 5_000 # Evita que una sola petición acapare el servidor
 const ARCHIVO_CSV = "resultado_modelo_dp.csv"
 const PAGINA_WEB = joinpath(@__DIR__, "..", "web", "index.html")
 const CSV_LOCK = ReentrantLock()
 
-"Error causado por la petición del cliente (se responde con 400)."
+"Error causado por la petición del cliente (se responde con 400 si no se indica otro código)."
 struct PeticionInvalida <: Exception
     mensaje::String
+    status::Int
 end
+PeticionInvalida(mensaje) = PeticionInvalida(mensaje, 400)
 
 json_response(status, datos) =
     HTTP.Response(status, ["Content-Type" => "application/json; charset=utf-8"], JSON3.write(datos))
@@ -19,14 +20,14 @@ json_response(status, datos) =
 error_response(status, mensaje) = json_response(status, Dict("status" => "error", "message" => mensaje))
 
 """
-Ejecuta un controlador: los errores del cliente dan 400; los internos, 500 y quedan en el log.
+Ejecuta un controlador: los errores del cliente dan 4xx; los internos, 500 y quedan en el log.
 """
 function con_errores(handler)
     return function (req::HTTP.Request)
         try
             return handler(req)
         catch e
-            e isa PeticionInvalida && return error_response(400, e.mensaje)
+            e isa PeticionInvalida && return error_response(e.status, e.mensaje)
             @error "Error interno" exception = (e, catch_backtrace())
             return error_response(500, "Error interno del servidor")
         end
@@ -55,72 +56,87 @@ function leer_parametros(req::HTTP.Request)
     return Dict{Symbol,Any}(pairs(datos))
 end
 
-"Convierte un parámetro a número finito; acepta texto porque la query string siempre lo es."
-function leer_numero(params, clave::Symbol, defecto)
-    valor = get(params, clave, defecto)
-    numero = valor isa AbstractString ? tryparse(Float64, valor) : valor
-    if !(numero isa Real) || numero isa Bool || !isfinite(numero)
-        throw(PeticionInvalida("$clave debe ser un número"))
+"Convierte un parámetro a número y comprueba sus límites; acepta texto por la query string."
+function leer_parametro(params, p::Parametro)
+    valor = get(params, p.id, p.defecto)
+    x = valor isa AbstractString ? tryparse(Float64, valor) : valor
+    if !(x isa Real) || x isa Bool || !isfinite(x)
+        throw(PeticionInvalida("$(p.id) debe ser un número"))
     end
-    return Float64(numero)
+    x = Float64(x)
+
+    minimo, maximo = p.limites
+    if p.entero
+        (isinteger(x) && minimo <= x <= maximo) ||
+            throw(PeticionInvalida("$(p.id) debe ser un entero entre $(Int(minimo)) y $(Int(maximo))"))
+        return Int(x)
+    end
+    minimo <= x <= maximo || throw(PeticionInvalida("$(p.id) debe estar entre $minimo y $maximo"))
+    return x
 end
 
-"Construye y resuelve el modelo a partir de los parámetros de la petición."
-function resolver(params)
-    n = leer_numero(params, :n, 50)
-    (isinteger(n) && 2 <= n <= N_MAX) ||
-        throw(PeticionInvalida("n debe ser un entero entre 2 y $N_MAX"))
+"Modelo indicado en la ruta; las rutas sin modelo (/solve, /plot) usan McCall."
+function modelo_pedido(req::HTTP.Request)
+    id = HTTP.getparam(req, "id", "mccall")
+    info = buscar_modelo(id)
+    isnothing(info) && throw(PeticionInvalida("Modelo no encontrado. Consulta GET /models", 404))
+    return info
+end
 
-    model = JobSearchModel(
-        beta = leer_numero(params, :beta, 0.95),
-        c = leer_numero(params, :c, 5.0),
-        n = Int(n)
-    )
+"Construye y resuelve el modelo. Devuelve también los parámetros usados."
+function resolver(info::Modelo, params)
+    usados = Dict(p.id => leer_parametro(params, p) for p in info.parametros)
+    model = info.construir(; usados...)
     try
         validar_modelo(model)
     catch e
         e isa ArgumentError ? throw(PeticionInvalida(e.msg)) : rethrow()
     end
-    return model, solve_vfi(model)
+    return model, solve_vfi(model), usados
 end
 
 """
-Controlador POST /solve: Devuelve resultados en formato JSON.
+Controlador GET /models: Lista los modelos y sus parámetros.
+"""
+models_handler(req::HTTP.Request) = json_response(200, Dict("models" => describir.(MODELOS)))
+
+"""
+Controlador POST /solve y /models/{id}/solve: Devuelve resultados en formato JSON.
 """
 function solve_handler(req::HTTP.Request)
-    model, solucion = resolver(leer_parametros(req))
-    v = solucion.value_function
-    return json_response(200, Dict(
+    info = modelo_pedido(req)
+    model, solucion, usados = resolver(info, leer_parametros(req))
+    comunes = Dict(
         "status" => "success",
-        "parameters" => Dict("beta" => model.beta, "c" => model.c, "n" => model.n),
-        "reservation_wage" => solucion.reservation_wage,
+        "model" => info.id,
+        "parameters" => usados,
         "iterations" => solucion.iterations,
         "converged" => solucion.converged,
-        "sample_value_function" => first(v, 5),
-        "w_grid" => model.w_grid,
-        "value_function" => v
-    ))
+        "value_function" => solucion.value_function
+    )
+    return json_response(200, merge(comunes, datos_respuesta(model, solucion)))
 end
 
 """
-Controlador GET y POST /plot: Devuelve la gráfica del modelo en PNG o SVG.
+Controlador GET y POST /plot y /models/{id}/plot: Devuelve la gráfica en PNG o SVG.
 """
 function plot_handler(req::HTTP.Request)
+    info = modelo_pedido(req)
     params = leer_parametros(req)
     formato = get(params, :format, "png")
     (formato isa AbstractString && haskey(FORMATOS_GRAFICO, formato)) ||
         throw(PeticionInvalida("format debe ser \"png\" o \"svg\""))
 
-    model, solucion = resolver(params)
+    model, solucion, _ = resolver(info, params)
     imagen = grafico_bytes(model, solucion, formato=String(formato))
     return HTTP.Response(200, ["Content-Type" => string(FORMATOS_GRAFICO[formato])], imagen)
 end
 
 """
-Controlador POST /solve_and_save: Resuelve el modelo y guarda los vectores en un archivo CSV.
+Controlador POST /solve_and_save: Resuelve McCall y guarda los vectores en un archivo CSV.
 """
 function solve_and_save_handler(req::HTTP.Request)
-    model, solucion = resolver(leer_parametros(req))
+    model, solucion, _ = resolver(buscar_modelo("mccall"), leer_parametros(req))
 
     # Matriz de datos para el CSV (Columna 1: Salario w, Columna 2: Valor v(w))
     lock(CSV_LOCK) do
@@ -153,9 +169,12 @@ function create_router()
 
     HTTP.register!(router, "GET", "/", con_errores(pagina_handler))
     HTTP.register!(router, "GET", "/health", req -> HTTP.Response(200, "API DP Activa y Saludable"))
-    HTTP.register!(router, "POST", "/solve", con_errores(solve_handler))
-    HTTP.register!(router, "GET", "/plot", con_errores(plot_handler))
-    HTTP.register!(router, "POST", "/plot", con_errores(plot_handler))
+    HTTP.register!(router, "GET", "/models", con_errores(models_handler))
+    for prefijo in ("", "/models/{id}")
+        HTTP.register!(router, "POST", "$prefijo/solve", con_errores(solve_handler))
+        HTTP.register!(router, "GET", "$prefijo/plot", con_errores(plot_handler))
+        HTTP.register!(router, "POST", "$prefijo/plot", con_errores(plot_handler))
+    end
     HTTP.register!(router, "POST", "/solve_and_save", con_errores(solve_and_save_handler))
 
     return router

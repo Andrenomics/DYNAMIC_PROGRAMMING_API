@@ -28,6 +28,33 @@ include("setup.jl")
             @test JSON3.read(String(r.body)).reservation_wage === nothing
         end
 
+        @testset "catálogo de modelos" begin
+            r = pedir("GET", "/models")
+            @test r.status == 200
+            modelos = JSON3.read(String(r.body)).models
+            @test Set(m.id for m in modelos) == Set(["mccall", "mccall_separation", "growth"])
+
+            # Los valores por defecto y los extremos de los controles web funcionan
+            for m in modelos, elegir in (p -> p.default, p -> p.suggested_range[1], p -> p.suggested_range[2])
+                params = Dict(p.id => elegir(p) for p in m.parameters)
+                r = pedir("POST", "/models/$(m.id)/solve", JSON3.write(params))
+                @test r.status == 200
+                datos = JSON3.read(String(r.body))
+                @test datos.model == m.id
+                @test datos.converged
+                @test !isempty(datos.summary)
+                r = pedir("POST", "/models/$(m.id)/plot", JSON3.write(params))
+                @test r.status == 200 && es_png(r)
+            end
+
+            # Las rutas sin modelo siguen siendo McCall
+            @test pedir("POST", "/solve").body == pedir("POST", "/models/mccall/solve").body
+
+            @test pedir("POST", "/models/nada/solve").status == 404
+            @test pedir("POST", "/models/growth/solve", """{"beta":0.999}""").status == 400
+            @test pedir("GET", "/models/mccall_separation/plot?alpha=2").status == 400
+        end
+
         @testset "peticiones inválidas" begin
             for cuerpo in ("{mal", "[1]", """{"beta":1}""", """{"beta":1.5}""", """{"beta":"x"}""",
                            """{"beta":true}""", """{"n":1}""", """{"n":2.5}""", """{"n":1000000}""")

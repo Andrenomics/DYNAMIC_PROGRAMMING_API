@@ -26,7 +26,28 @@ include("setup.jl")
     @test !solve_vfi(model, max_iter=2).converged
 
     for malo in (JobSearchModel(beta=1.0), JobSearchModel(beta=1.5),
-                 JobSearchModel(beta=-0.1), JobSearchModel(c=Inf))
+                 JobSearchModel(beta=-0.1), JobSearchModel(c=Inf),
+                 JobSearchModel(alpha=1.1))
         @test_throws ArgumentError solve_vfi(malo)
     end
+end
+
+@testset "McCall con despidos" begin
+    model = JobSearchModel(alpha=0.1)
+    sol = solve_vfi(model)
+    @test sol.converged
+
+    # El valor de aceptar cumple su definición recursiva
+    v = sol.value_function
+    ve = DynamicProgrammingAPI.valor_aceptar(model, v)
+    @test ve ≈ model.w_grid .+ model.beta .* (0.9 .* ve .+ 0.1 * sum(v .* model.phi))
+
+    # Si el empleo puede perderse, compensa menos esperar una oferta mejor
+    salarios = [solve_vfi(JobSearchModel(alpha=a)).reservation_wage for a in 0:0.1:1]
+    @test issorted(salarios, rev=true)
+    @test salarios[end] < salarios[1]
+
+    # Si el empleo dura un solo periodo, basta con que pague más que el subsidio
+    m = JobSearchModel(alpha=1.0, c=50.0)
+    @test solve_vfi(m).reservation_wage == m.w_grid[findfirst(>=(50), m.w_grid)]
 end
