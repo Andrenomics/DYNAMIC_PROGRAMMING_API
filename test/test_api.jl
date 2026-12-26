@@ -32,7 +32,8 @@ include("setup.jl")
             r = pedir("GET", "/models")
             @test r.status == 200
             modelos = JSON3.read(String(r.body)).models
-            @test Set(m.id for m in modelos) == Set(["mccall", "mccall_separation", "growth"])
+            @test Set(m.id for m in modelos) == Set(["mccall", "mccall_separation", "growth",
+                                                   "firm_exit", "research", "american_option"])
 
             # Los valores por defecto y los extremos de los controles web funcionan
             for m in modelos, elegir in (p -> p.default, p -> p.suggested_range[1], p -> p.suggested_range[2])
@@ -53,6 +54,8 @@ include("setup.jl")
             @test pedir("POST", "/models/nada/solve").status == 404
             @test pedir("POST", "/models/growth/solve", """{"beta":0.999}""").status == 400
             @test pedir("GET", "/models/mccall_separation/plot?alpha=2").status == 400
+            @test pedir("GET", "/models/firm_exit/plot?rho=1").status == 400
+            @test pedir("POST", "/models/american_option/solve", """{"T":2.5}""").status == 400
         end
 
         @testset "peticiones inválidas" begin
